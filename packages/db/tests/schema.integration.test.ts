@@ -2,14 +2,18 @@ import { asc, cosineDistance, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PgBoss } from "pg-boss";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   agentMemories,
   createDirectDb,
   createJobQueue,
   createPooledDb,
   QUEUE_NAMES,
+  quotes,
+  supplierRfqs,
   travelers,
+  tripInquiries,
   type DbClient,
 } from "../src/index.js";
 
@@ -65,6 +69,9 @@ describe("@travel-os/db schema, pgvector, and pg-boss integration", () => {
   });
 
   afterAll(async () => {
+    await db.delete(quotes);
+    await db.delete(supplierRfqs);
+    await db.delete(tripInquiries);
     await db.delete(agentMemories);
     await db.delete(travelers);
     await closeDirect();
@@ -195,8 +202,15 @@ describe("@travel-os/db schema, pgvector, and pg-boss integration", () => {
   });
 
   it("bootstraps pg-boss queues, sends, fetches, and stops cleanly", async () => {
-    const boss = await createJobQueue(TEST_DB_URL);
+    const errors: Error[] = [];
+    const boss = await createJobQueue(TEST_DB_URL, {
+      onError: (err) => errors.push(err),
+    });
     try {
+      const synthetic = new Error("synthetic pg-boss error");
+      boss.emit("error", synthetic);
+      expect(errors).toEqual([synthetic]);
+
       const jobId = await boss.send(QUEUE_NAMES.sourcingResearch, {
         inquiryId: "test-1",
       });
@@ -213,5 +227,131 @@ describe("@travel-os/db schema, pgvector, and pg-boss integration", () => {
     } finally {
       await boss.stop({ graceful: false });
     }
+  });
+
+  it("stops pg-boss if createQueue fails after start()", async () => {
+    const initError = new Error("createQueue boom");
+    const createQueueSpy = vi
+      .spyOn(PgBoss.prototype, "createQueue")
+      .mockRejectedValueOnce(initError);
+    const stopSpy = vi.spyOn(PgBoss.prototype, "stop");
+
+    try {
+      await expect(createJobQueue(TEST_DB_URL)).rejects.toThrow(initError);
+      expect(stopSpy).toHaveBeenCalledWith({ graceful: false });
+    } finally {
+      createQueueSpy.mockRestore();
+      stopSpy.mockRestore();
+    }
+  });
+
+  it("enforces quotes(inquiry_id, version) uniqueness and circular FK constraints", async () => {
+    const getPgErrorCode = (error: unknown): string | undefined => {
+      if (typeof error !== "object" || error === null) {
+        return undefined;
+      }
+      if ("code" in error && typeof error.code === "string") {
+        return error.code;
+      }
+      if (
+        "cause" in error &&
+        typeof error.cause === "object" &&
+        error.cause !== null &&
+        "code" in error.cause &&
+        typeof error.cause.code === "string"
+      ) {
+        return error.cause.code;
+      }
+      return undefined;
+    };
+
+    const expectPgCode = async (
+      action: Promise<unknown>,
+      expectedCode: string,
+    ): Promise<void> => {
+      try {
+        await action;
+        expect.unreachable(`Expected PostgreSQL error code ${expectedCode}`);
+      } catch (error) {
+        expect(getPgErrorCode(error)).toBe(expectedCode);
+      }
+    };
+
+    const [traveler] = await db
+      .insert(travelers)
+      .values({
+        channel: "telegram",
+        channelUserId: "tg-constraints-1",
+        displayName: "Constraint Check",
+      })
+      .returning({ id: travelers.id });
+    if (!traveler) {
+      throw new Error("Failed to insert traveler fixture");
+    }
+
+    const [inquiry] = await db
+      .insert(tripInquiries)
+      .values({
+        travelerId: traveler.id,
+        source: "telegram_test",
+      })
+      .returning({ id: tripInquiries.id });
+    if (!inquiry) {
+      throw new Error("Failed to insert inquiry fixture");
+    }
+
+    const missingUuid = "00000000-0000-4000-8000-000000000001";
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    await db.insert(quotes).values({
+      inquiryId: inquiry.id,
+      version: 1,
+      origin: "catalog",
+      netTotalInr: 10000,
+      sellTotalInr: 12000,
+      taxInr: 600,
+      depositRequiredInr: 3600,
+      profitInr: 2000,
+      marginPct: 16.67,
+      expiresAt,
+    });
+
+    await expectPgCode(
+      db.insert(quotes).values({
+        inquiryId: inquiry.id,
+        version: 1,
+        origin: "custom",
+        netTotalInr: 11000,
+        sellTotalInr: 13000,
+        taxInr: 650,
+        depositRequiredInr: 3900,
+        profitInr: 2000,
+        marginPct: 15.38,
+        expiresAt,
+      }),
+      "23505",
+    );
+
+    await expectPgCode(
+      db.insert(supplierRfqs).values({
+        rfqCode: "RFQ-BAD-FK",
+        inquiryId: inquiry.id,
+        supplierName: "Acme DMC",
+        channel: "whatsapp",
+        contactHandle: "+919000000000",
+        requestSummary: "Bad parsedQuoteId FK test",
+        reminderDueAt: expiresAt,
+        parsedQuoteId: missingUuid,
+      }),
+      "23503",
+    );
+
+    await expectPgCode(
+      db
+        .update(tripInquiries)
+        .set({ lastConsolidatedMsgId: missingUuid })
+        .where(eq(tripInquiries.id, inquiry.id)),
+      "23503",
+    );
   });
 });

@@ -9,6 +9,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import {
   channelEnum,
@@ -114,7 +115,10 @@ export const tripInquiries = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
     conversationSummary: text("conversation_summary"),
-    lastConsolidatedMsgId: uuid("last_consolidated_msg_id"),
+    lastConsolidatedMsgId: uuid("last_consolidated_msg_id").references(
+      (): AnyPgColumn => messages.id,
+      { onDelete: "set null" },
+    ),
     lastInboundAt: timestamp("last_inbound_at", { withTimezone: true }),
     nextFollowUpAt: timestamp("next_follow_up_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })

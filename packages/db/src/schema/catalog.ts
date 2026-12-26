@@ -11,6 +11,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import {
   occupancyTypeEnum,
@@ -124,7 +125,10 @@ export const supplierRfqs = pgTable(
     }).notNull(),
     rawReply: text("raw_reply"),
     repliedAt: timestamp("replied_at", { withTimezone: true }),
-    parsedQuoteId: uuid("parsed_quote_id"),
+    parsedQuoteId: uuid("parsed_quote_id").references(
+      (): AnyPgColumn => supplierQuotes.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -218,6 +222,7 @@ export const quotes = pgTable(
       .defaultNow(),
   },
   (t) => [
+    uniqueIndex("quotes_inquiry_version_uidx").on(t.inquiryId, t.version),
     index("quotes_inquiry_status_idx").on(t.inquiryId, t.status),
     index("quotes_status_created_idx").on(t.status, t.createdAt),
   ],
