@@ -7,7 +7,7 @@ import {
   webhookEvents,
   type DbClient,
 } from "@travel-os/db";
-import { and, desc, eq, ne, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import {
   InboundMessageEventSchema,
@@ -126,6 +126,10 @@ export async function ingestInboundMessage(
         target: [travelers.channel, travelers.channelUserId],
       });
 
+    // Lock the traveler row FOR UPDATE so concurrent distinct webhooks for the
+    // same (channel, channel_user_id) serialize inquiry creation and phone writes.
+    // Lock order is strictly traveler row -> Step 3 phone advisory lock (no other
+    // traveler row is ever locked after the advisory lock), so it is deadlock-free.
     const [traveler] = await tx
       .select()
       .from(travelers)
@@ -135,7 +139,7 @@ export async function ingestInboundMessage(
           eq(travelers.channelUserId, parsed.channel_user_id),
         ),
       )
-      .limit(1);
+      .for("update");
 
     if (!traveler) {
       throw new Error("Failed to load or create traveler record");
@@ -176,7 +180,9 @@ export async function ingestInboundMessage(
           await tx
             .update(travelers)
             .set({ phoneE164: normalizedPhone, updatedAt: new Date() })
-            .where(eq(travelers.id, traveler.id));
+            .where(
+              and(eq(travelers.id, traveler.id), isNull(travelers.phoneE164)),
+            );
         }
       }
     }

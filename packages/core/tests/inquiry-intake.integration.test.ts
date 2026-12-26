@@ -546,6 +546,60 @@ describe("ingestInboundMessage integration", () => {
     expect(taskRows[0]?.kind).toBe("human_action");
   });
 
+  it("serializes concurrent distinct messages for the same brand-new traveler into one open inquiry without clobbering phoneE164", async () => {
+    const results = await Promise.all([
+      ingestInboundMessage(
+        db,
+        makeEvent({
+          idempotency_key: "evt-same-trav-1",
+          channel_user_id: "tg-race-user",
+          message_id: "msg-race-1",
+          phone_e164: "9876511111",
+          text: "First simultaneous message",
+          referral: undefined,
+          occurred_at: "2026-12-26T14:00:00Z",
+        }),
+      ),
+      ingestInboundMessage(
+        db,
+        makeEvent({
+          idempotency_key: "evt-same-trav-2",
+          channel_user_id: "tg-race-user",
+          message_id: "msg-race-2",
+          phone_e164: "9876522222",
+          text: "Second simultaneous message",
+          referral: undefined,
+          occurred_at: "2026-12-26T14:00:01Z",
+        }),
+      ),
+    ]);
+
+    expect(results.every((r) => !r.deduplicated)).toBe(true);
+    const nonDeduped = results.filter((r) => !r.deduplicated);
+    expect(nonDeduped).toHaveLength(2);
+
+    const newFlags = nonDeduped.map((r) => r.isNewInquiry).sort();
+    expect(newFlags).toEqual([false, true]);
+    expect(nonDeduped[0]?.travelerId).toBe(nonDeduped[1]?.travelerId);
+    expect(nonDeduped[0]?.inquiryId).toBe(nonDeduped[1]?.inquiryId);
+
+    const [travelerRows, inquiryRows, messageRows] = await Promise.all([
+      db.select().from(travelers),
+      db.select().from(tripInquiries),
+      db.select().from(messages),
+    ]);
+
+    expect(travelerRows).toHaveLength(1);
+    expect(inquiryRows).toHaveLength(1);
+    expect(messageRows).toHaveLength(2);
+    expect(
+      messageRows.every((m) => m.inquiryId === inquiryRows[0]?.id),
+    ).toBe(true);
+    expect(["+919876511111", "+919876522222"]).toContain(
+      travelerRows[0]?.phoneE164,
+    );
+  });
+
   it("rejects invalid event payloads via Zod without touching the database", async () => {
     const invalid = {
       idempotency_key: "",
