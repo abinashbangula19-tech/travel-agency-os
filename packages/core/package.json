@@ -1,0 +1,25 @@
+{
+  "name": "@travel-os/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./env": "./src/env.ts",
+    "./contracts/webhooks": "./src/contracts/webhooks.ts",
+    "./pricing/engine": "./src/pricing/engine.ts",
+    "./vault/crypto": "./src/vault/crypto.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@travel-os/db": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
+  }
+}

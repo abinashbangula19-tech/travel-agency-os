@@ -1,0 +1,3 @@
+ALTER TABLE "trip_inquiries" ADD CONSTRAINT "trip_inquiries_last_consolidated_msg_id_messages_id_fk" FOREIGN KEY ("last_consolidated_msg_id") REFERENCES "public"."messages"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "supplier_rfqs" ADD CONSTRAINT "supplier_rfqs_parsed_quote_id_supplier_quotes_id_fk" FOREIGN KEY ("parsed_quote_id") REFERENCES "public"."supplier_quotes"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "quotes_inquiry_version_uidx" ON "quotes" USING btree ("inquiry_id","version");
