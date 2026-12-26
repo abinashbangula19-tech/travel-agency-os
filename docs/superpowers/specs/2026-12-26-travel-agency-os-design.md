@@ -1,7 +1,7 @@
 # Travel Agency Full OS — Architecture Design Spec
 
 **Date:** 2026-12-26  
-**Status:** Draft (pending owner approval & 3 quick V1 confirmations in §12)  
+**Status:** Approved (2026-12-26; V1 defaults locked)  
 **Repo:** `abinashbangula19-tech/travel-agency-os`
 
 ---
@@ -419,10 +419,10 @@ travel-agency-os/
 7. **Payment & post-`won` boundary in V1**: Manual/static UPI or Razorpay payment link sent on owner approval + manual `ops_confirm_deposit` (`DEFAULT_DEPOSIT_PCT` configurable, default `30%`); V1 ends at `won` + fulfillment `human_task` (no Razorpay API webhook or PDF generator in V1).
 8. **Inbound media in V1**: Store private Supabase Storage ref + owner `media_review` task; zero vision-LLM calls and no permanent ID/passport retention.
 
-### Quick V1 Confirmations Needed From Owner Before Planning Slice 1
-1. **Domestic INR vs. International trips in V1, and GST model**: Confirm **domestic INR-only for V1** (keeping `currency` column for Phase 2) and whether to default GST to **`5%` tour-operator GST on gross package** or **`18%` on agency service margin**.
-2. **Target B2B portals & public sites for Slice 5**: Name the 1–2 B2B portals (if any) you want read-only browsing on in V1 so we know whether they allow `storageState` sessions or sit behind strict CAPTCHAs (making supplier RFQs or an early API connector the priority).
-3. **Preferred V1 supplier RFQ channel**: Should `outbound-supplier-rfq.json` send rate requests to your hotels/drivers/guides over **Email (SMTP/IMAP)** or a **dedicated Telegram bot/group** until WhatsApp goes live?
+### Locked V1 Decisions (Confirmed 2026-12-26)
+1. **Domestic INR & GST default**: V1 is domestic INR-only (`currency` column kept for Phase 2) with `GST_MODE = "tour_operator_5_gross"` (`5%` tour-operator GST on gross package without ITC; `"service_fee_18_margin"` remains configurable via `.env`).
+2. **Target B2B portals for Slice 5**: Public hotel/operator/Google Travel/Maps browsing + generic encrypted `storageState.json` read-only portal support, with n8n supplier RFQs as primary fallback whenever a portal blocks/challenges.
+3. **V1 supplier RFQ channel**: Dedicated Telegram vendor bot/group (`outbound-supplier-rfq.json` + `inbound-supplier-rfq-reply.json`) matching Telegram-first testing; Email/WhatsApp pluggable later via n8n.
 
 ### Left to the Builder (During Planning/Implementation)
 - Exact compatible npm dependency versions at install time (Node 22, Next.js App Router, Drizzle ORM, `@modelcontextprotocol/sdk`, `ai`, `@openrouter/ai-sdk-provider`, `@ai-sdk/google-vertex`, `pg-boss`, `playwright`, `vitest`).
