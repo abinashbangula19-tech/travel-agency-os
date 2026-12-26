@@ -1,0 +1,16 @@
+services:
+  postgres-test:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: travelos
+      POSTGRES_PASSWORD: travelos_test
+      POSTGRES_DB: travelos_test
+    ports:
+      - "127.0.0.1:5439:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U travelos -d travelos_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
